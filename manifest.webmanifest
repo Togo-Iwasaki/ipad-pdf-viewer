@@ -1,0 +1,16 @@
+{
+  "name": "問題PDFビューア",
+  "short_name": "問題PDF",
+  "description": "iPad で問題の PDF をオフラインで見るためのビューア",
+  "lang": "ja",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#dfe3dd",
+  "theme_color": "#dfe3dd",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

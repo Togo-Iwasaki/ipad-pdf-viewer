@@ -1,0 +1,422 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>問題PDFビューア</title>
+<meta name="description" content="iPad で問題の PDF をオフラインで見るためのビューア。PDF は端末の中だけに保存します。">
+<meta name="theme-color" content="#dfe3dd">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="問題PDF">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<style>
+/* VOICE everyday, study tool
+   IDEA a desk: a narrow folder index on the left, the chosen paper laid flat on the right
+   PICTURE the PDF pages themselves, full width, stacked top to bottom
+   COLOUR desk grey-green ground, white index, red marking-pen accent for the chosen file
+   TYPE system Japanese (Hiragino) throughout, bold for names
+   LAYOUT one screen: index ~11% left, pages fill the rest; on a phone the index becomes a top strip */
+:root{color-scheme:light dark;--desk:light-dark(#dfe3dd,#161817);--side:light-dark(#ffffff,#222524);--ink:light-dark(#1b1f1d,#eef1ee);--sub:light-dark(#5d6661,#a3aca7);--line:light-dark(#d3d8d2,#363a38);--pen:light-dark(#d1302b,#ff6a5f);--penink:light-dark(#ffffff,#1a0c0b);--hover:light-dark(#f0f2ef,#2c302e)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{background:var(--desk);color:var(--ink);font:15px/1.5 -apple-system,"Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif;overflow:hidden}
+button{font:inherit;color:inherit;-webkit-tap-highlight-color:transparent}
+.app{display:grid;grid-template-columns:clamp(120px,12vw,200px) minmax(0,1fr);height:100%}
+.app.closed{grid-template-columns:0 minmax(0,1fr)}
+.side{background:var(--side);border-right:1px solid var(--line);display:flex;flex-direction:column;overflow:hidden}
+.app.closed .side{border-right:0}
+.add{margin:8px 8px 6px;min-height:42px;border:1.5px solid var(--ink);border-radius:10px;background:none;font-weight:700;font-size:14px;cursor:pointer}
+.add:active{background:var(--hover)}
+.add.sub{margin-top:0;min-height:36px;border-width:1px;font-weight:500;font-size:13px}
+.crumb{display:flex;align-items:center;gap:2px;border-top:1px solid var(--line);border-bottom:1px solid var(--line);min-height:44px}
+.crumb[hidden]{display:none}
+.back{border:0;background:none;color:var(--pen);font-weight:700;font-size:14px;min-height:44px;padding:0 4px 0 8px;cursor:pointer;white-space:nowrap}
+.here{flex:1;font-size:13px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-right:8px}
+.list{flex:1;overflow-y:auto;padding:4px 6px 12px;-webkit-overflow-scrolling:touch}
+.item{display:flex;align-items:center;gap:4px;border-radius:8px;margin-bottom:2px}
+.pick{flex:1;display:flex;align-items:center;gap:6px;text-align:left;border:0;background:none;padding:9px 8px;min-height:44px;border-radius:8px;cursor:pointer}
+.pick .t{flex:1}
+.pick b{display:block;font-size:14px;line-height:1.3;overflow-wrap:anywhere}
+.pick small{display:block;font-size:12px;color:var(--sub)}
+.pick .ch{color:var(--sub);font-size:18px;line-height:1}
+.dirico{flex:none;width:18px;height:14px;border-radius:2px 3px 3px 3px;background:var(--sub);opacity:.55;position:relative}
+.dirico::before{content:"";position:absolute;left:0;top:-3px;width:8px;height:4px;border-radius:2px 2px 0 0;background:inherit}
+.item:hover .pick{background:var(--hover)}
+.item.on .pick{background:var(--pen);color:var(--penink)}
+.item.on .pick small{color:inherit;opacity:.85}
+.del{display:none;border:0;background:none;color:var(--pen);font-size:13px;font-weight:700;padding:8px 4px;min-height:44px;cursor:pointer;white-space:nowrap}
+.editing .del{display:block}
+.del.sure{background:var(--pen);color:var(--penink);border-radius:8px;padding:8px 6px}
+.foot{border-top:1px solid var(--line);padding:6px 8px 8px}
+.edit{width:100%;min-height:40px;border:0;background:none;color:var(--sub);font-size:13px;cursor:pointer}
+.main{display:flex;flex-direction:column;height:100%;overflow:hidden}
+.bar{display:flex;align-items:center;gap:8px;padding:6px 12px 6px 8px;background:var(--desk);border-bottom:1px solid var(--line)}
+.bar h1{flex:1;margin:0;font-size:16px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bar h1 small{font-weight:400;color:var(--sub);font-size:13px;margin-left:8px}
+.ic{min-width:44px;min-height:40px;border:1px solid var(--line);background:var(--side);border-radius:9px;font-size:16px;cursor:pointer}
+.ic:active{background:var(--hover)}
+.zoom{font-size:13px;color:var(--sub);min-width:3.2em;text-align:center;font-variant-numeric:tabular-nums}
+.view{flex:1;overflow:auto;-webkit-overflow-scrolling:touch;padding:10px 12px 40px}
+.pages{margin:0 auto;display:flex;flex-direction:column;align-items:center;gap:12px}
+.page{background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.18);position:relative}
+.page canvas{display:block;width:100%;height:100%}
+.page span{position:absolute;right:8px;bottom:6px;font-size:12px;color:#8a908c}
+.msg{max-width:30em;margin:12vh auto 0;text-align:center;color:var(--sub);font-size:16px;line-height:1.7}
+.msg b{color:var(--ink);display:block;font-size:20px;margin-bottom:8px}
+.msg code{font-size:12px;overflow-wrap:anywhere}
+.msg .add{display:inline-block;padding:0 22px;margin-top:16px}
+.drop{outline:3px dashed var(--pen);outline-offset:-10px}
+@media(max-width:600px){.app,.app.closed{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}.side{max-height:40vh;border-right:0;border-bottom:1px solid var(--line)}.app.closed .side{display:none}}
+</style>
+</head>
+<body>
+
+<div class="app" id="app">
+  <aside class="side" id="side">
+    <button class="add" id="dirBtn" type="button">＋ フォルダ</button>
+    <button class="add sub" id="addBtn" type="button">＋ PDF</button>
+    <div class="crumb" id="crumb" hidden><button class="back" id="backBtn" type="button">‹ 戻る</button><span class="here" id="here"></span></div>
+    <div class="list" id="list"></div>
+    <div class="foot"><button class="edit" id="editBtn" type="button">削除する</button></div>
+  </aside>
+  <main class="main">
+    <div class="bar">
+      <button class="ic" id="sideBtn" type="button" aria-label="一覧を隠す／出す">☰</button>
+      <h1 id="title">問題PDFビューア</h1>
+      <button class="ic" id="zoomOut" type="button" aria-label="縮小">－</button>
+      <span class="zoom" id="zoomLv">100%</span>
+      <button class="ic" id="zoomIn" type="button" aria-label="拡大">＋</button>
+    </div>
+    <div class="view" id="view">
+      <div class="msg" id="msg">読み込み中…</div>
+      <div class="pages" id="pages"></div>
+    </div>
+  </main>
+</div>
+<input type="file" id="file" accept="application/pdf,.pdf" multiple hidden>
+<input type="file" id="dir" webkitdirectory multiple hidden>
+
+<script src="vendor/pdfjs/pdf.min.js"></script>
+<script src="vendor/pdfjs/pdf.worker.min.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const app = $('app'), list = $('list'), pages = $('pages'), msg = $('msg'), view = $('view');
+const lib = window.pdfjsLib;
+// 別スレッドの worker はこの環境で作れないことがあるため、読み込み済みの worker を画面と同じスレッドで使う
+if (lib) lib.GlobalWorkerOptions.workerSrc = 'vendor/pdfjs/pdf.worker.min.js';
+
+let files = [];          // {name: "フォルダ/サブ/ファイル.pdf", blob, pages}
+let cwd = '';            // 一覧で今見ているフォルダ（"" が一番上、それ以外は末尾に "/"）
+let current = null;      // 開いている PDF の name
+let doc = null;
+let zoom = 1;
+let token = 0;
+let editing = false;
+let saved = true;
+
+const ls = {
+  get(k){ try { return localStorage.getItem(k); } catch(e){ return null; } },
+  set(k,v){ try { localStorage.setItem(k,v); } catch(e){} }
+};
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+// ---- IndexedDB（PDF を iPad の中に保存する） ----
+let dbp = null;
+function db(){
+  if (!dbp) dbp = new Promise((ok, ng) => {
+    try {
+      const r = indexedDB.open('pdf-shelf', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('files', { keyPath: 'name' });
+      r.onsuccess = () => ok(r.result);
+      r.onerror = () => ng(r.error);
+    } catch(e){ ng(e); }
+  });
+  return dbp;
+}
+async function tx(mode, fn){
+  const d = await db();
+  return new Promise((ok, ng) => {
+    const t = d.transaction('files', mode);
+    const r = fn(t.objectStore('files'));
+    t.oncomplete = () => ok(r && r.result);
+    t.onerror = () => ng(t.error);
+  });
+}
+const dbAll = () => tx('readonly', s => s.getAll());
+const dbPut = rec => tx('readwrite', s => s.put(rec));
+const dbDel = name => tx('readwrite', s => s.delete(name));
+// IndexedDB には Blob ではなく ArrayBuffer で入れる（Safari で Blob の保存が不安定なため）
+const toRec = f => ({ name: f.name, data: f.data, pages: f.pages });
+
+const base = n => n.split('/').pop();
+const label = n => base(n).replace(/\.pdf$/i, '');
+const cmp = (a, b) => a.localeCompare(b, 'ja', { numeric: true });
+
+// 今のフォルダ（cwd）の直下にあるフォルダとPDFを集める
+function entries(){
+  const dirs = new Map(), pdfs = [];
+  for (const f of files){
+    if (!f.name.startsWith(cwd)) continue;
+    const rest = f.name.slice(cwd.length);
+    const i = rest.indexOf('/');
+    if (i < 0) pdfs.push(f);
+    else { const d = rest.slice(0, i); dirs.set(d, (dirs.get(d) || 0) + 1); }
+  }
+  return {
+    dirs: [...dirs].sort((a, b) => cmp(a[0], b[0])),
+    pdfs: pdfs.sort((a, b) => cmp(a.name, b.name))
+  };
+}
+
+function row(cls, inner, onPick, onDel){
+  const r = document.createElement('div'); r.className = 'item' + cls;
+  const p = document.createElement('button'); p.type = 'button'; p.className = 'pick';
+  p.innerHTML = inner; p.onclick = onPick;
+  const d = document.createElement('button'); d.type = 'button'; d.className = 'del'; d.textContent = '×';
+  d.onclick = () => {
+    if (!d.classList.contains('sure')){ d.classList.add('sure'); d.textContent = '消す'; return; }
+    onDel();
+  };
+  r.append(p, d); return r;
+}
+
+function renderList(){
+  if (cwd && !files.some(f => f.name.startsWith(cwd))) cwd = '';
+  ls.set('pdf-shelf-cwd', cwd);
+  $('crumb').hidden = !cwd;
+  $('here').textContent = cwd.slice(0, -1).split('/').pop();
+  list.innerHTML = '';
+  const { dirs, pdfs } = entries();
+  for (const [d, n] of dirs){
+    list.append(row('',
+      '<span class="dirico"></span><span class="t"><b>' + esc(d) + '</b><small>' + n + '件</small></span><span class="ch">›</span>',
+      () => { cwd = cwd + d + '/'; renderList(); list.scrollTop = 0; },
+      () => removePrefix(cwd + d + '/')));
+  }
+  for (const f of pdfs){
+    list.append(row(f.name === current ? ' on' : '',
+      '<span class="t"><b>' + esc(label(f.name)) + '</b>' + (f.pages ? '<small>' + f.pages + 'ページ</small>' : '') + '</span>',
+      () => open(f.name),
+      () => removePrefix(f.name)));
+  }
+  list.classList.toggle('editing', editing);
+  $('editBtn').hidden = !files.length;
+}
+
+function showMsg(html){
+  msg.hidden = false; msg.innerHTML = html;
+  for (const c of pages.querySelectorAll('canvas')){ c.width = 0; c.height = 0; }
+  pages.innerHTML = '';
+  const a = msg.querySelector('.add'); if (a) a.onclick = () => $('dir').click();
+}
+function emptyState(){
+  $('title').textContent = '問題PDFビューア';
+  if (!files.length){
+    showMsg('<b>PDFがまだありません</b>「＋ フォルダ」を押して、問題の PDF が入っているフォルダを選んでください。中のフォルダ分けもそのまま左の一覧に出ます。PDF を 1 つずつ選びたいときは「＋ PDF」を使います。<br>入れた PDF はこの iPad の中に保存され、次からは開くだけで一覧に出ます。' + (saved ? '' : '<br>※ このブラウザでは保存できないため、開くたびに選び直しが必要です。') + '<br><button class="add" type="button">＋ フォルダ</button>');
+  } else {
+    showMsg('<b>左の一覧からファイルを選んでください</b>フォルダをタップすると中に入れます。選んだ PDF は、ここに全ページ表示されます。');
+  }
+}
+
+async function addFiles(fl, fromDir){
+  const arr = [...fl].filter(f => /\.pdf$/i.test(f.name));
+  if (!arr.length){
+    if (fromDir) showMsg('<b>このフォルダに PDF が見つかりませんでした</b>別のフォルダを選ぶか、「＋ PDF」から 1 つずつ選んでください。');
+    return;
+  }
+  let top = null;
+  for (const f of arr){
+    // フォルダから入れたときは「選んだフォルダ/…/ファイル名」、1 つずつのときは今のフォルダに入れる
+    const name = fromDir && f.webkitRelativePath ? f.webkitRelativePath : cwd + f.name;
+    if (fromDir && !top) top = name.split('/')[0] + '/';
+    const data = await f.arrayBuffer();
+    files = files.filter(x => x.name !== name);
+    const rec = { name, data, pages: 0 };
+    files.push(rec);
+    try { await dbPut(toRec(rec)); } catch(e){ saved = false; }
+  }
+  if (top) cwd = top;
+  renderList();
+  if (!fromDir && arr.length === 1) open(cwd + arr[0].name);
+  else if (!current) emptyState();
+}
+
+async function removePrefix(p){
+  const gone = files.filter(f => f.name === p || f.name.startsWith(p));
+  files = files.filter(f => !gone.includes(f));
+  for (const f of gone){ try { await dbDel(f.name); } catch(e){} }
+  if (current && gone.some(f => f.name === current)){ current = null; if (doc){ doc.destroy(); doc = null; } emptyState(); }
+  renderList();
+}
+
+async function open(name){
+  const f = files.find(x => x.name === name);
+  if (!f) return;
+  current = name; ls.set('pdf-shelf-last', name);
+  renderList();
+  $('title').textContent = label(name);
+  const my = ++token;
+  if (!lib){ showMsg('<b>PDFを表示する部品を読み込めませんでした</b>ページを開き直してください。'); return; }
+  showMsg('読み込み中…');
+  try {
+    // pdf.js はデータを使い終わると手放すので、毎回コピーを渡す
+    // cMap は日本語などの文字を描くためのデータ。ページと一緒に置いた cmaps.js から、必要になったときだけ読む
+    const d = await lib.getDocument({
+      data: new Uint8Array(f.data.slice(0)),
+      CMapReaderFactory: CMapReader,
+      isEvalSupported: false
+    }).promise;
+    if (my !== token){ d.destroy(); return; }
+    if (doc) doc.destroy();
+    doc = d;
+    if (f.pages !== d.numPages){
+      f.pages = d.numPages; renderList();
+      try { await dbPut(toRec(f)); } catch(e){}
+    }
+    const t = document.createElement('small'); t.textContent = d.numPages + 'ページ';
+    $('title').append(t);
+    view.scrollTop = 0; view.scrollLeft = 0;
+    await draw();
+  } catch(e){
+    if (my === token) showMsg('<b>このPDFを開けませんでした</b>ファイルが壊れているか、パスワード付きの PDF かもしれません。<br><code>' + esc(e && (e.message || e.name) || e) + '</code>');
+  }
+}
+
+let cmapsP = null;
+function loadCmaps(){
+  if (!cmapsP) cmapsP = new Promise((ok, ng) => {
+    if (window.PDF_CMAPS) return ok(window.PDF_CMAPS);
+    const s = document.createElement('script');
+    s.src = 'cmaps.js';
+    s.onload = () => window.PDF_CMAPS ? ok(window.PDF_CMAPS) : ng(new Error('cmaps.js が空です'));
+    s.onerror = () => { cmapsP = null; ng(new Error('cmaps.js を読み込めませんでした')); };
+    document.head.append(s);
+  });
+  return cmapsP;
+}
+class CMapReader {
+  constructor(){}
+  async fetch({ name }){
+    const all = await loadCmaps();
+    const b64 = all[name];
+    if (!b64) throw new Error('cMap がありません: ' + name);
+    const bin = atob(b64), u = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+    return { cMapData: u, compressionType: 1 };
+  }
+}
+
+// 全ページを縦に並べて描く
+async function draw(){
+  if (!doc) return;
+  const my = ++token;
+  msg.hidden = true;
+  for (const c of pages.querySelectorAll('canvas')){ c.width = 0; c.height = 0; }
+  pages.innerHTML = '';
+  const width = Math.max(200, (view.clientWidth - 24) * zoom);
+  pages.style.width = width + 'px';
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const boxes = [];
+  for (let i = 1; i <= doc.numPages; i++){
+    const box = document.createElement('div'); box.className = 'page';
+    box.style.width = width + 'px'; box.style.height = (width * 1.414) + 'px';
+    const n = document.createElement('span'); n.textContent = i + ' / ' + doc.numPages;
+    box.append(n); pages.append(box); boxes.push(box);
+  }
+  try {
+    for (let i = 1; i <= doc.numPages; i++){
+      if (my !== token) return;
+      const pg = await doc.getPage(i);
+      const vp1 = pg.getViewport({ scale: 1 });
+      const css = width / vp1.width;
+      let px = css * dpr;
+      // iPad の Safari は canvas の大きさと合計メモリに上限があり、超えると真っ白になるので抑える
+      const maxArea = 6000000;
+      if (vp1.width * vp1.height * px * px > maxArea) px = Math.sqrt(maxArea / (vp1.width * vp1.height));
+      const vp = pg.getViewport({ scale: px });
+      const c = document.createElement('canvas');
+      c.width = Math.floor(vp.width); c.height = Math.floor(vp.height);
+      const box = boxes[i - 1];
+      box.style.height = (vp1.height * css) + 'px';
+      box.prepend(c);
+      await pg.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+    }
+  } catch(e){
+    if (my === token) showMsg('<b>ページを描けませんでした</b><code>' + esc(e && (e.message || e.name) || e) + '</code>');
+  }
+}
+
+function setZoom(z){
+  const old = zoom;
+  zoom = Math.min(3, Math.max(1, Math.round(z * 4) / 4));
+  $('zoomLv').textContent = Math.round(zoom * 100) + '%';
+  if (zoom === old || !doc) return;
+  const ratio = view.scrollTop / Math.max(1, view.scrollHeight);
+  draw();
+  requestAnimationFrame(() => { view.scrollTop = ratio * view.scrollHeight; });
+}
+
+$('addBtn').onclick = () => $('file').click();
+$('dirBtn').onclick = () => $('dir').click();
+$('file').onchange = e => { addFiles(e.target.files, false); e.target.value = ''; };
+$('dir').onchange = e => { addFiles(e.target.files, true); e.target.value = ''; };
+$('backBtn').onclick = () => {
+  const parts = cwd.slice(0, -1).split('/'); parts.pop();
+  cwd = parts.length ? parts.join('/') + '/' : '';
+  renderList(); list.scrollTop = 0;
+};
+$('editBtn').onclick = () => {
+  editing = !editing;
+  $('editBtn').textContent = editing ? '完了' : '削除する';
+  renderList();
+};
+$('sideBtn').onclick = () => {
+  app.classList.toggle('closed');
+  ls.set('pdf-shelf-closed', app.classList.contains('closed') ? '1' : '');
+};
+$('zoomIn').onclick = () => setZoom(zoom + 0.25);
+$('zoomOut').onclick = () => setZoom(zoom - 0.25);
+
+view.addEventListener('dragover', e => { e.preventDefault(); view.classList.add('drop'); });
+view.addEventListener('dragleave', () => view.classList.remove('drop'));
+view.addEventListener('drop', e => { e.preventDefault(); view.classList.remove('drop'); if (e.dataTransfer) addFiles(e.dataTransfer.files, false); });
+
+// 画面の向きや幅が変わったら描き直す
+let lastW = 0, rt = 0;
+const ro = new ResizeObserver(() => {
+  const w = view.clientWidth;
+  if (Math.abs(w - lastW) < 4) return;
+  const first = !lastW; lastW = w;
+  if (first) return;
+  clearTimeout(rt); rt = setTimeout(draw, 200);
+});
+ro.observe(view);
+
+(async () => {
+  if (ls.get('pdf-shelf-closed') === '1') app.classList.add('closed');
+  try {
+    const recs = await dbAll();
+    files = (recs || []).filter(r => r.data).map(r => ({ name: r.name, data: r.data, pages: r.pages || 0 }));
+  } catch(e){ saved = false; }
+  cwd = ls.get('pdf-shelf-cwd') || '';
+  renderList();
+  const last = ls.get('pdf-shelf-last');
+  if (last && files.some(f => f.name === last)) open(last);
+  else emptyState();
+})();
+
+// オフラインで開けるように、画面の部品を端末に保存しておく（PDF 自体は IndexedDB）
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+// 保存した PDF をブラウザが勝手に消さないように頼む
+try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch(e){}
+}
+</script>
+</body>
+</html>
